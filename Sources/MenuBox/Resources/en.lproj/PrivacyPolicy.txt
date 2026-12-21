@@ -1,7 +1,7 @@
 MenuBox Privacy Policy
 
-Policy version: 1.0
-Effective date: 2026-10-05
+Policy version: 1.1
+Effective date: 2026-12-21
 
 1. Operator and scope
 
@@ -16,6 +16,8 @@ To hide or show icons, display Box UI and operate menus, the App processes runni
 On macOS 27, the App reads and modifies protected menu bar settings to change and restore icon visibility. Original and changed values needed for recovery are temporarily stored in ~/Library/Application Support/MenuBox/Visibility. Recovery records are deleted after successful restoration; failed restoration can leave them for a retry. Deleting them before restoration can affect recovery.
 
 Language, shortcuts, display preferences, onboarding completion and crash-reporting choices are saved in local UserDefaults under com.elixirevo.MenuBox. Terms receipts contain document ID, version, displayed language, time and full-text SHA-256 and stay on-device. This hash identifies the document, not the user. These records maintain preferences and avoid repeated requests for the same terms version, and remain until you delete the local records. Restore Defaults does not clear terms acceptance or crash-reporting choices.
+
+On macOS 27, MenuBox keeps up to 80 lines of recent activity and a separate history of up to 200 hiding and restoration issues and displayed notices in ~/Library/Application Support/MenuBox/Diagnostics. Activity logs may include app identifiers and menu interaction status. The issue history records timestamps, notice titles, error types or exclusion reasons and counts. It omits app names, app identifiers and menu contents. Both logs stay on your Mac. New entries replace the oldest entries at each limit. You can also delete these logs yourself.
 
 Separately enabled developer diagnostic options can write menu bar layout and access-status files in ~/Library/Application Support/MenuBox/Diagnostics. Normal operation does not automatically create or transmit these files. Diagnostic or document files you save remain at your chosen location until you delete them.
 

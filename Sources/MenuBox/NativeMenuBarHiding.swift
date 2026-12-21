@@ -24,6 +24,7 @@ final class NativeMenuBarHiding: @unchecked Sendable {
         var settingsRestoreIsAuthoritative = false
         var prepare: (() async throws -> Void)?
         var log: ((String) -> Void)?
+        var issue: ((String) -> Void)? = nil
 
         static var live: Backend {
             .init(capture: { try NativeMenuBarSnapshot.capture(markerHidden: $0) },
@@ -39,7 +40,7 @@ final class NativeMenuBarHiding: @unchecked Sendable {
                   hasPendingRestore: { NativeMenuBarRecovery.hasPending },
                   refinePlan: NativeMenuBarHiding.preparePartialPlan,
                   retainPlan: NativeMenuBarRecovery.retain,
-                  settingsRestoreIsAuthoritative: true)
+                  settingsRestoreIsAuthoritative: true, issue: HidingIssueLog.shared.record)
         }
     }
     struct Timing {
@@ -47,7 +48,9 @@ final class NativeMenuBarHiding: @unchecked Sendable {
         var environment: UInt64 = 750_000_000
         var verification: UInt64 = 250_000_000
         var retries: [UInt64] = [250_000_000, 500_000_000, 1_000_000_000, 2_000_000_000, 3_000_000_000]
+        var displayRemoval: UInt64 = 4_000_000_000
     }
+    private(set) var noticeCause = ""
     private(set) var noticeIdentifier: String?
     private(set) var noticeTitle = menuBoxLocalized("Couldn’t hide menu bar icons")
     var onChange: ((Bool, String?) -> Void)?
@@ -141,13 +144,14 @@ final class NativeMenuBarHiding: @unchecked Sendable {
                 guard self.generation == current else { return }
                 let message = error.localizedDescription
                 self.trace("hide failed (attempt \(retry + 1)): " + String(describing: error) + " — " + message)
+                if retry == 0 { self.backend.issue?("hide | " + HidingIssueLog.cause(error)) }
                 let retryable = Self.isTransient(error)
                 guard self.restoreVisibility(preservingIntent: retryable) else { return }
                 if retryable, retry < self.timing.retries.count, !self.isSuspended {
                     self.startAttempt(delay: self.timing.retries[retry], retry: retry + 1)
                 } else {
                     self.operation = nil
-                    self.report(false, title: failureTitle, message: message)
+                    self.report(false, title: failureTitle, message: message, cause: HidingIssueLog.cause(error))
                 }
             }
         }
@@ -164,6 +168,7 @@ final class NativeMenuBarHiding: @unchecked Sendable {
             guard let self else { return }
             var nextDelay = delay
             var changedLayout: String?
+            var pendingDisplays: Set<String>?
             var targetsStillVisible = false
             var lastActual: NativeMenuBarSnapshot?
             for attempt in 0...self.timing.retries.count {
@@ -186,7 +191,7 @@ final class NativeMenuBarHiding: @unchecked Sendable {
                         self.trace("hidden: " + plan.applicationKeys.sorted().joined(separator: ",") +
                                    "; systems: " + plan.systemItemIDs.sorted().joined(separator: ","))
                         self.report(true, title: "Some icons were left visible", message: Self.partialMessage(plan),
-                                    identifier: HidingNoticeIdentity.partial(plan))
+                                    cause: HidingIssueLog.exclusions(plan), identifier: HidingNoticeIdentity.partial(plan))
                         if self.checkRequested { self.startReconciliation(delay: self.timing.environment) }
                         return
                     case .targetsVisible:
@@ -197,6 +202,17 @@ final class NativeMenuBarHiding: @unchecked Sendable {
                         nextDelay = self.timing.verification
                     case .layoutChanged:
                         targetsStillVisible = false
+                        // A monitor can disappear for several seconds during wake
+                        // or mode changes. Preserve the active journal until a
+                        // second capture confirms the smaller display set.
+                        let displays = Set(actual.bars.map(\.id))
+                        if displays.count < baseline.bars.count, pendingDisplays != displays {
+                            pendingDisplays = displays
+                            changedLayout = actual.membershipSignature
+                            nextDelay = self.timing.displayRemoval
+                            self.trace("display removal pending confirmation")
+                            continue
+                        }
                         if actual.bars.flatMap(\.items).contains(where: {
                             plan.applicationKeys.contains($0.bundle) || plan.systemItemIDs.contains($0.id) || $0.id == "MenuBox.marker"
                         }) {
@@ -208,7 +224,7 @@ final class NativeMenuBarHiding: @unchecked Sendable {
                         }
                         let signature = actual.membershipSignature
                         if changedLayout == signature {
-                            if Set(actual.bars.map(\.id)) != Set(baseline.bars.map(\.id)) {
+                            if displays != Set(baseline.bars.map(\.id)) {
                                 self.trace("display topology changed: replan section")
                                 if self.restoreVisibility(preservingIntent: true) {
                                     self.startAttempt(delay: self.timing.initial)
@@ -288,7 +304,8 @@ final class NativeMenuBarHiding: @unchecked Sendable {
                     }
                     if !Self.isTransient(error) {
                         if self.restoreVisibility(preservingIntent: false) {
-                            self.report(self.isHidden, title: "Couldn’t apply menu bar settings", message: error.localizedDescription)
+                            self.report(self.isHidden, title: "Couldn’t apply menu bar settings",
+                                        message: error.localizedDescription, cause: HidingIssueLog.cause(error))
                         }
                         return
                     }
@@ -314,25 +331,29 @@ final class NativeMenuBarHiding: @unchecked Sendable {
                             reduced = try self.backend.refinePlan?(baseline, reduced) ?? reduced
                             try self.keepEligiblePlan(reduced, baseline: baseline)
                         } catch {
-                            self.report(self.isHidden, title: "Couldn’t restore excluded icons", message: error.localizedDescription)
+                            self.report(self.isHidden, title: "Couldn’t restore excluded icons",
+                                        message: error.localizedDescription, cause: HidingIssueLog.cause(error))
                         }
                         return
                     }
                 }
                 if self.restoreVisibility(preservingIntent: false) {
                     self.report(self.isHidden, title: "Couldn’t verify icon hiding",
-                        message: NativeMenuBarSnapshot.Failure.verification.localizedDescription)
+                        message: NativeMenuBarSnapshot.Failure.verification.localizedDescription,
+                        cause: HidingIssueLog.cause(NativeMenuBarSnapshot.Failure.verification))
                 }
                 return
             }
             // An unavailable AX tree is not evidence that hidden settings should
             // be undone. Keep the transaction; the next event can retry checking.
+            self.backend.issue?("hidden check pending after retries")
             self.trace("hidden check pending: keeping existing transaction")
             if self.checkRequested { self.startReconciliation(delay: self.timing.environment) }
         }
     }
 
-    private func report(_ hidden: Bool, title: String, message: String?, identifier: String? = nil) {
+    private func report(_ hidden: Bool, title: String, message: String?, cause: String, identifier: String? = nil) {
+        noticeCause = cause
         noticeIdentifier = identifier
         noticeTitle = menuBoxLocalized(title)
         onChange?(hidden, message)
@@ -352,7 +373,7 @@ final class NativeMenuBarHiding: @unchecked Sendable {
         hiddenSystemItems = []
         setMarkerHidden?(false)
         report(false, title: "No icons could be hidden", message: Self.partialMessage(plan),
-               identifier: HidingNoticeIdentity.partial(plan))
+               cause: HidingIssueLog.exclusions(plan), identifier: HidingNoticeIdentity.partial(plan))
         return true
     }
 
@@ -468,7 +489,8 @@ final class NativeMenuBarHiding: @unchecked Sendable {
             trace("temporary menu rehidden: " + bundle)
         } catch {
             trace("temporary menu rehide failed: " + error.localizedDescription)
-            report(isHidden, title: "Couldn’t apply menu bar settings", message: error.localizedDescription)
+            report(isHidden, title: "Couldn’t apply menu bar settings",
+                   message: error.localizedDescription, cause: HidingIssueLog.cause(error))
         }
         if !isSuspended { startReconciliation(delay: timing.verification) }
     }
@@ -498,8 +520,10 @@ final class NativeMenuBarHiding: @unchecked Sendable {
             return true
         } catch {
             isRestoring = true
+            backend.issue?("restore | " + HidingIssueLog.cause(error))
             report(isHidden, title: "Couldn’t restore menu bar settings",
-                   message: String(format: menuBoxLocalized("Could not restore the menu bar: %@"), error.localizedDescription))
+                   message: String(format: menuBoxLocalized("Could not restore the menu bar: %@"), error.localizedDescription),
+                   cause: HidingIssueLog.cause(error))
             return false
         }
     }
@@ -547,6 +571,7 @@ final class NativeMenuBarHiding: @unchecked Sendable {
                 } catch {
                     guard !Task.isCancelled, self.generation == current else { return }
                     lastError = error
+                    if attempt == 0 { self.backend.issue?("restore pending | " + HidingIssueLog.cause(error)) }
                     self.trace("show verification pending (attempt \(attempt + 1)): \(error)")
                 }
             }
@@ -555,7 +580,8 @@ final class NativeMenuBarHiding: @unchecked Sendable {
             self.isTransitioning = false
             if !self.reportedRestoreFailure {
                 self.reportedRestoreFailure = true
-                self.report(false, title: "Couldn’t restore menu bar settings", message: lastError.localizedDescription)
+                self.report(false, title: "Couldn’t restore menu bar settings",
+                            message: lastError.localizedDescription, cause: HidingIssueLog.cause(lastError))
             }
         }
     }

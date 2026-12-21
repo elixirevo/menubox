@@ -97,6 +97,20 @@ final class NativeMenuBarPreferences {
         return try Self.decode(data)
     }
 
+    // A successful UserDefaults read-back can still be the writer's cached
+    // value. Check the persisted records before releasing recovery information.
+    static func verifyRestoration(_ flags: [String: Bool], fileURL: URL = file) throws {
+        guard !flags.isEmpty else { return }
+        guard let contents = try? Data(contentsOf: fileURL) else { throw Failure.access }
+        guard let plist = try? PropertyListSerialization.propertyList(from: contents, format: nil) as? [String: Any],
+              let data = plist[key] as? Data else { throw Failure.schema }
+        let stored = try decode(data)
+        for (key, flag) in flags {
+            // An uninstalled app can lose its record entirely.
+            if let record = stored.records[key], record.allowed != flag { throw Failure.write }
+        }
+    }
+
     static func controlKeys(for selected: Set<String>, visible: Set<String>, executables: [String: URL],
                             in document: Document) throws -> Set<String> {
         guard !selected.contains(ownBundle) else { throw Failure.shared(ownBundle) }
@@ -180,6 +194,9 @@ final class NativeMenuBarPreferences {
             value["menuItemLocations"] = locations
             entries[record.index] = value
         }
+        // Re-encoding even unchanged dictionaries can reorder their keys.
+        // Keep the original bytes so retries only republish the notification.
+        if NSArray(array: entries).isEqual(to: document.entries) { return document.data }
         return try PropertyListSerialization.data(fromPropertyList: entries, format: .binary, options: 0)
     }
 

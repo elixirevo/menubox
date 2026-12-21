@@ -64,6 +64,7 @@ enum NativeMenuBarRecovery {
         guard restoredSettingsMatch(journal, current: current) else {
             throw NativeMenuBarPreferences.Failure.concurrentChange
         }
+        try NativeMenuBarPreferences.verifyRestoration(journal.previousAllowed)
         for change in journal.systemChanges ?? [] {
             let value = try NativeSystemMenuBarPreferences.read(change.setting)
             // User changes supersede our hidden value, as in restore().
@@ -97,6 +98,7 @@ enum NativeMenuBarRecovery {
         let released = journal.previousAllowed.filter { !keys.contains($0.key) && current.records[$0.key] != nil }
         let restored = try NativeMenuBarPreferences.changing(current, allowed: released)
         try preferences.write(restored, replacing: current.data)
+        try NativeMenuBarPreferences.verifyRestoration(journal.previousAllowed.filter { !keys.contains($0.key) })
         try NativeSystemMenuBarPreferences.restore((journal.systemChanges ?? []).filter { !plan.systemItemIDs.contains($0.setting.itemID) })
         let remaining = try retaining(journal, keys: keys, systemItems: plan.systemItemIDs, applications: plan.applicationKeys)
         guard try Data(contentsOf: journalURL) == journalData else { throw NativeMenuBarPreferences.Failure.concurrentChange }

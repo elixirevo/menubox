@@ -9,7 +9,7 @@ import UniformTypeIdentifiers
 
 /// A disclosure document, independent of terms acceptance and diagnostic consent.
 struct MenuBoxPrivacyPolicy {
-    static let version = "1.0"
+    static let version = "1.1"
     let text: String
     let languageCode: String
 

@@ -6,6 +6,16 @@ import XCTest
 @testable import MenuBox
 
 final class NativeMenuBarSnapshotTests: XCTestCase {
+    func testLiveActivityIsRecognizedAtParentBeforeEnumeratingAnonymousChildren() {
+        let pill = "live-activity-pill-com.apple.accessibility.AXVisualSupportAgent"
+        XCTAssertTrue(NativeMenuBarSnapshot.isLiveActivity(subrole: "AXLiveActivity", identifier: pill))
+        XCTAssertTrue(NativeMenuBarSnapshot.isLiveActivity(subrole: "AXLiveActivity", identifier: nil))
+        XCTAssertTrue(NativeMenuBarSnapshot.isLiveActivity(subrole: nil, identifier: pill))
+        XCTAssertFalse(NativeMenuBarSnapshot.isLiveActivity(subrole: nil, identifier: nil))
+        XCTAssertFalse(NativeMenuBarSnapshot.isLiveActivity(subrole: "AXHostingView", identifier: pill))
+        XCTAssertFalse(NativeMenuBarSnapshot.isLiveActivity(subrole: nil, identifier: "com.apple.menuextra.wifi"))
+    }
+
     func testDuplicateWindowWithZeroWidthHostsDoesNotMaskCompleteReplica() throws {
         let complete = bar(0, overflow: true)
         var placeholder = complete

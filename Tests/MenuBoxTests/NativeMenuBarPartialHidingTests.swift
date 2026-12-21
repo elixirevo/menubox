@@ -159,11 +159,12 @@ final class NativeMenuBarPartialHidingTests: XCTestCase {
     func testActualRestoreWriteFailureRetainsJournalAndReportsActualCause() async throws {
         var allowRestore = false, pending = true, writes = 0, markerHidden = false, hidden = Set<String>()
         var message: String?
+        var issues: [String] = []
         let backend = NativeMenuBarHiding.Backend(capture: { _ in self.snapshot(hidden: hidden, markerHidden: markerHidden) },
             apply: { _, plan in writes += 1; hidden = plan.applicationKeys },
             restore: { if !allowRestore { throw NativeMenuBarPreferences.Failure.write } }, reapply: { _, _ in },
             finishRestore: { pending = false }, hasPendingRestore: { pending }, settingsRestoreIsAuthoritative: true,
-            prepare: {}, log: { _ in })
+            prepare: {}, log: { _ in }, issue: { issues.append($0) })
         let hiding = NativeMenuBarHiding(backend: backend, timing: .init(verification: 1_000_000, retries: [1_000_000]))
         hiding.setMarkerHidden = { markerHidden = $0 }
         hiding.onChange = { _, error in if let error { message = error } }
@@ -174,6 +175,8 @@ final class NativeMenuBarPartialHidingTests: XCTestCase {
         XCTAssertEqual(writes, 0)
         XCTAssertTrue(message?.contains(NativeMenuBarPreferences.Failure.write.localizedDescription) == true)
         XCTAssertEqual(hiding.noticeTitle, menuBoxLocalized("Couldn’t restore menu bar settings"))
+        XCTAssertTrue(hiding.noticeCause.hasSuffix(".write"))
+        XCTAssertEqual(issues, ["restore | " + hiding.noticeCause])
         allowRestore = true
         hiding.hide()
         try await settle { hiding.isHidden && !hiding.isTransitioning }

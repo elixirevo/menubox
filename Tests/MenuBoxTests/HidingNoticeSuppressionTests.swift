@@ -54,7 +54,8 @@ final class HidingNoticeSuppressionTests: XCTestCase {
         defer { box.close() }
         let identity = HidingNoticeIdentity.partial(plan(["AirDrop", "Bluetooth"]))
         let anchor = MenuBarGeometry.menuBarRect(for: screen)
-        box.showHidingError("AirDrop, Bluetooth", noticeIdentifier: identity, anchorFrame: anchor, screen: screen)
+        XCTAssertTrue(box.showHidingError("AirDrop, Bluetooth", noticeIdentifier: identity, anchorFrame: anchor, screen: screen))
+        XCTAssertFalse(box.showHidingError("AirDrop, Bluetooth", noticeIdentifier: identity, anchorFrame: anchor, screen: screen))
         let panel = try XCTUnwrap(NSApp.windows.first { $0.identifier?.rawValue == "MenuBox.hidingError" && $0.isVisible })
         let suppress = try XCTUnwrap(panel.contentView?.subviews.compactMap { $0 as? NSButton }
             .first { $0.identifier?.rawValue == "MenuBox.suppressHidingNotice" })
@@ -62,7 +63,7 @@ final class HidingNoticeSuppressionTests: XCTestCase {
         suppress.performClick(nil)
         XCTAssertFalse(box.isShowing)
         // A language/name change alone does not override a semantic identity.
-        box.showHidingError("Translated notice", noticeIdentifier: identity, anchorFrame: anchor, screen: screen)
+        XCTAssertFalse(box.showHidingError("Translated notice", noticeIdentifier: identity, anchorFrame: anchor, screen: screen))
         XCTAssertFalse(box.isShowing)
         let changed = HidingNoticeIdentity.partial(plan(["AirDrop"]))
         box.showHidingError("AirDrop", noticeIdentifier: changed, anchorFrame: anchor, screen: screen)

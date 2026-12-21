@@ -6,6 +6,36 @@ import XCTest
 @testable import MenuBox
 
 final class NativeMenuBarPreferencesTests: XCTestCase {
+    func testRestorationRequiresPersistedFlagsAndIgnoresUnrelatedChanges() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let flags = ["left": true, "removed": true]
+        func write(_ restored: Bool) throws {
+            let value = try document([("left", restored, ["left"]), ("right", false, [])])
+            try PropertyListEncoder().encode(["trackedApplications": value.data]).write(to: file)
+        }
+        XCTAssertThrowsError(try NativeMenuBarPreferences.verifyRestoration(flags, fileURL: file))
+        try Data("broken".utf8).write(to: file)
+        XCTAssertThrowsError(try NativeMenuBarPreferences.verifyRestoration(flags, fileURL: file))
+        try write(false)
+        XCTAssertThrowsError(try NativeMenuBarPreferences.verifyRestoration(flags, fileURL: file)) {
+            guard case NativeMenuBarPreferences.Failure.write = $0 else { return XCTFail("Expected write failure") }
+        }
+        try write(true)
+        try NativeMenuBarPreferences.verifyRestoration(flags, fileURL: file)
+    }
+
+    func testReapplyingUnchangedFlagsPreservesExactOriginalEncoding() throws {
+        let doc = try document([("left", false, ["left"]), ("right", true, ["right"])])
+        let xml = try PropertyListSerialization.data(fromPropertyList: doc.entries, format: .xml, options: 0)
+        let current = try NativeMenuBarPreferences.decode(xml)
+        XCTAssertEqual(try NativeMenuBarPreferences.changing(current, allowed: ["left": false],
+            includingSelfLocations: ["left"]), xml)
+        XCTAssertNotEqual(try NativeMenuBarPreferences.changing(current, allowed: ["left": true]), xml)
+        XCTAssertNotEqual(try NativeMenuBarPreferences.changing(current, allowed: ["left": false],
+            removingSelfLocations: ["left"]), xml)
+    }
+
     func testAppleHelperUsesDiscoveredOwnerAndRestoresWithoutAnAppAllowlist() throws {
         let owner = "com.apple.Passwords", helper = "com.apple.Passwords.MenuBarExtra"
         let original = try document([(owner, true, [helper]), ("right", true, ["right"])])

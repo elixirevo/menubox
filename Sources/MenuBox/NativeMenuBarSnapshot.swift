@@ -72,6 +72,13 @@ struct NativeMenuBarSnapshot {
             var items: [Item] = []
             for group in children(window) {
                 guard let frame = rect(group) else { continue }
+                // The pill itself owns the AX identity. Its image, label and
+                // expansion indicator are not independently hosted icons.
+                if isLiveActivity(subrole: attribute(group, kAXSubroleAttribute as String) as? String,
+                                  identifier: attribute(group, kAXIdentifierAttribute as String) as? String) {
+                    var owner: pid_t = 0
+                    if AXUIElementGetPid(group, &owner) == .success, owner == agent.processIdentifier { continue }
+                }
                 for hosted in children(group) {
                     var pid: pid_t = 0
                     guard AXUIElementGetPid(hosted, &pid) == .success,
@@ -91,6 +98,10 @@ struct NativeMenuBarSnapshot {
             captured.append(Bar(frame: frame, items: items))
         }
         return NativeMenuBarSnapshot(bars: selectReplicas(captured), executables: executables)
+    }
+
+    static func isLiveActivity(subrole: String?, identifier: @autoclosure () -> String?) -> Bool {
+        subrole == "AXLiveActivity" || (subrole == nil && identifier()?.hasPrefix("live-activity-pill-") == true)
     }
 
     /// MenuBarAgent can publish two windows for one display, one with zero-width

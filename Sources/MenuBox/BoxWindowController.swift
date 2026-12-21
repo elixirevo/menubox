@@ -204,12 +204,13 @@ final class BoxWindowController: NSObject {
         if existingPanel == nil { installDismissMonitors(panel: panel) }
     }
 
+    @discardableResult
     func showHidingError(_ message: String, title errorTitle: String? = nil, noticeIdentifier: String? = nil,
-                         anchorFrame: NSRect, screen: NSScreen) {
+                         anchorFrame: NSRect, screen: NSScreen) -> Bool {
         let resolvedTitle = errorTitle ?? menuBoxLocalized("Couldn’t update menu bar icons")
         let identifier = noticeIdentifier ?? HidingNoticeIdentity.message(title: resolvedTitle, message: message)
-        guard settingsStore.shouldShowHidingNotice(identifier) else { return }
-        if hidingNoticeIdentifier == identifier, isShowing { return }
+        guard settingsStore.shouldShowHidingNotice(identifier) else { return false }
+        if hidingNoticeIdentifier == identifier, isShowing { return false }
         close()
         hidingError = message
         hidingNoticeIdentifier = identifier
@@ -260,6 +261,7 @@ final class BoxWindowController: NSObject {
         self.panel = panel
         panel.orderFrontRegardless()
         installDismissMonitors(panel: panel)
+        return true
     }
 
     func refreshProxyTargets(anchorFrame: NSRect, screen: NSScreen, proxyTargets: [MenuBarProxyTarget]) {

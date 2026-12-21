@@ -1685,7 +1685,9 @@ final class MenuBoxController: NSObject {
         boxDisplayID = screen.menuBoxDisplayId
         let frame = boxAnchorFrame ?? MenuBarGeometry.menuBarRect(for: screen)
         lastHidingNoticeID = identifier
-        boxWindowController.showHidingError(message, title: nativeHiding.noticeTitle, noticeIdentifier: identifier,
-                                           anchorFrame: frame, screen: screen)
+        if boxWindowController.showHidingError(message, title: nativeHiding.noticeTitle, noticeIdentifier: identifier,
+                                               anchorFrame: frame, screen: screen) {
+            HidingIssueLog.shared.record("shown | \(nativeHiding.noticeTitle) | \(nativeHiding.noticeCause)")
+        }
     }
 }

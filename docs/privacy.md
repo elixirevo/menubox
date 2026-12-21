@@ -1,6 +1,6 @@
 # MenuBox privacy policy integration
 
-The app owns policy 1.0, effective 2026-10-05, in
+The app owns policy 1.1, effective 2026-12-21, in
 `Sources/MenuBox/Resources/{ko,en}.lproj/PrivacyPolicy.txt`. It follows the shared
 package's `docs/legal/privacy-template-guide.md` and both language templates.
 The operator previously confirmed elixirevo, Republic of Korea and

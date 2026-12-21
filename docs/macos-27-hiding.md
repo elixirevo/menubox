@@ -175,3 +175,11 @@ Validation: 238 XCTest tests, 236 passed and two opt-in live tests skipped. Adde
 coverage checks persistence through store recreation, reordered membership,
 added/removed owners, changed reasons/outcome, settings reset and the actual
 panel buttons, including OK versus persistent suppression.
+
+## macOS 27.3 compatibility (2026-12-21)
+
+- A MenuBarAgent live activity can expose three anonymous children in one frame. Capture checks the parent subrole before assigning child ordinals. A missing subrole can fall back to the system live activity identifier prefix. Ordinary anonymous hosts still participate in planning.
+- While hidden, a drop in display count gets a four-second confirmation interval. The existing transaction stays in place if the monitor returns. A stable removal still goes through the usual restore and replan path. Explicit reveal cancels the wait.
+- A semantically unchanged application record retains its original serialized bytes. Reapplication still publishes the domain change. Before releasing recovery records, MenuBox cross-checks the restored flags in the on-disk trackedApplications data. An unreadable file, malformed data or an existing record with the wrong value keeps recovery pending. Removed records remain exempt.
+- The operating system can log rejected preference writes during apparently successful transitions. Those entries also occurred before the upgrade. No new write route or permissions were added. The read-only live check covered menu bar capture on both displays. Preference mismatch and display reconnection tests use fixtures.
+- The original 80-line activity trace remains in place. The separate local file `~/Library/Application Support/MenuBox/Diagnostics/hiding-issues.log` retains up to 200 entries, with UTC timestamps. Entries starting with `shown` describe panels that passed the suppression checks. A background retry alone does not imply a panel appeared. The issue log omits affected app identifiers and raw message text. The bundled Korean and English privacy disclosures describe the two logs in version 1.1.

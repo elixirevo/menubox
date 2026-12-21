@@ -10,6 +10,8 @@ final class NativeMenuBarHidingTests: XCTestCase {
     private final class MenuBar {
         var applicationsHidden = false
         var markerHidden = false
+        var displayCount = 1
+        var displayRemovalPending = false
         var unavailableCaptures = 0
         var writes = 0
         var restores = 0
@@ -50,8 +52,14 @@ final class NativeMenuBarHidingTests: XCTestCase {
                 NativeMenuBarSnapshot.Item(id: id, bundle: bundle,
                     frame: CGRect(x: x, y: 0, width: 20, height: 24), identifier: id)
             }
-            return .init(bars: [.init(frame: CGRect(x: 0, y: 0, width: 250, height: 24), items: items)],
-                         executables: [:])
+            let bars = (0..<displayCount).map { index -> NativeMenuBarSnapshot.Bar in
+                let offset = CGFloat(index * 250)
+                return .init(frame: CGRect(x: offset, y: 0, width: 250, height: 24), items: items.map {
+                    .init(id: $0.id, bundle: $0.bundle, frame: $0.frame.offsetBy(dx: offset, dy: 0),
+                          identifier: $0.identifier)
+                })
+            }
+            return .init(bars: bars, executables: [:])
         }
 
         func controller(initial: UInt64 = NativeMenuBarHiding.Timing().initial,
@@ -80,9 +88,12 @@ final class NativeMenuBarHidingTests: XCTestCase {
                 if self.extensionDenied { throw NativeMenuBarPreferences.Failure.shared("second") }
                 XCTAssertTrue(old.applicationKeys.isSubset(of: new.applicationKeys))
                 self.stageCount += 1
-            }, temporarilyReveal: { bundle, _ in self.temporaryApp = bundle }, finishRestore: { self.finishedRestores += 1 }, prepare: {}, log: { _ in })
+            }, temporarilyReveal: { bundle, _ in self.temporaryApp = bundle }, finishRestore: { self.finishedRestores += 1 }, prepare: {}, log: { message in
+                if message == "display removal pending confirmation" { self.displayRemovalPending = true }
+            })
             let hiding = NativeMenuBarHiding(backend: backend,
-                timing: .init(initial: initial, environment: 2_000_000, verification: verification, retries: retries))
+                timing: .init(initial: initial, environment: 2_000_000, verification: verification, retries: retries,
+                              displayRemoval: 60_000_000))
             hiding.setMarkerHidden = {
                 if !$0 { self.markerReveals += 1 }
                 self.markerHidden = $0
@@ -98,6 +109,57 @@ final class NativeMenuBarHidingTests: XCTestCase {
             try await Task.sleep(nanoseconds: 2_000_000)
         }
         XCTFail("State did not settle", file: file, line: line)
+    }
+
+    func testTemporaryMonitorLossDoesNotRestoreOrReapply() async throws {
+        let bar = MenuBar(), hiding = bar.controller()
+        defer { hiding.stop() }
+        bar.displayCount = 2
+        hiding.hide()
+        try await eventually { hiding.isHidden && !hiding.isTransitioning }
+        let restores = bar.restores, reveals = bar.markerReveals
+        bar.displayCount = 1
+        hiding.environmentChanged()
+        try await eventually { bar.displayRemovalPending }
+        bar.displayCount = 2
+        hiding.environmentChanged()
+        try await eventually { !hiding.isTransitioning }
+        XCTAssertEqual(bar.writes, 1)
+        XCTAssertEqual(bar.restores, restores)
+        XCTAssertEqual(bar.markerReveals, reveals)
+        XCTAssertEqual(hiding.hiddenApplications, ["left"])
+        XCTAssertTrue(bar.errors.isEmpty)
+    }
+
+    func testPersistentMonitorLossReplansOnce() async throws {
+        let bar = MenuBar(), hiding = bar.controller()
+        defer { hiding.stop() }
+        bar.displayCount = 2
+        hiding.hide()
+        try await eventually { hiding.isHidden && !hiding.isTransitioning }
+        bar.displayCount = 1
+        hiding.environmentChanged()
+        try await eventually { bar.displayRemovalPending }
+        try await eventually { bar.writes == 2 && hiding.isHidden && !hiding.isTransitioning }
+        XCTAssertEqual(bar.finishedRestores, 1)
+        XCTAssertTrue(bar.errors.isEmpty)
+    }
+
+    func testManualRevealCancelsDisplayConfirmation() async throws {
+        let bar = MenuBar(), hiding = bar.controller()
+        defer { hiding.stop() }
+        bar.displayCount = 2
+        hiding.hide()
+        try await eventually { hiding.isHidden && !hiding.isTransitioning }
+        bar.displayCount = 1
+        hiding.environmentChanged()
+        try await eventually { bar.displayRemovalPending }
+        XCTAssertTrue(hiding.show())
+        try await eventually { !hiding.isRestoring }
+        try await Task.sleep(nanoseconds: 80_000_000)
+        XCTAssertFalse(hiding.wantsHidden)
+        XCTAssertFalse(bar.markerHidden)
+        XCTAssertEqual(bar.writes, 1)
     }
 
     func testMissingIconsKeepRecoveryAndMembershipUntilHostAcknowledgesRestore() async throws {
